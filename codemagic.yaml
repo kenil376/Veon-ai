@@ -1,0 +1,48 @@
+workflows:
+  veon-android:
+    name: Veon AI APK Build
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+
+    scripts:
+      - name: Extract project ZIP
+        script: |
+          unzip -q Jarvis.zip -d .
+          echo "Project extracted"
+
+      - name: Setup Android SDK
+        script: |
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > Jarvis/local.properties
+
+      - name: Download voice models
+        script: |
+          cd Jarvis
+          ASSETS=app/src/main/assets
+          mkdir -p "$ASSETS"
+
+          get_model() {
+            MODEL="$1"
+            LANG="$2"
+            if curl -fL --retry 3 \
+              -o model.zip \
+              "https://alphacephei.com/vosk/models/$MODEL.zip"; then
+              unzip -q model.zip
+              mv "$MODEL" "$ASSETS/model-$LANG"
+            else
+              echo "Model download failed: $LANG"
+            fi
+            rm -f model.zip
+          }
+
+          get_model vosk-model-small-en-in-0.4 en
+          get_model vosk-model-small-hi-0.22 hi
+          get_model vosk-model-small-gu-0.42 gu
+
+      - name: Build APK
+        script: |
+          cd Jarvis
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+    artifacts:
+      - Jarvis/app/build/outputs/apk/debug/*.apk
