@@ -6,42 +6,33 @@ workflows:
     instance_type: mac_mini_m2
 
     scripts:
-      - name: Extract project ZIP
+      - name: Extract Android project
         script: |
           unzip -q Jarvis.zip -d .
-          echo "Project extracted"
-          find . -name gradlew -type f
+          test -f Jarvis/settings.gradle.kts
+          test -f Jarvis/app/build.gradle.kts
+          echo "Android project found"
 
       - name: Setup Android SDK
         script: |
-          GRADLEW=$(find . -name gradlew -type f | head -n 1)
-          if [ -z "$GRADLEW" ]; then
-            echo "ERROR: Android Gradle project not found"
-            exit 1
-          fi
-          PROJECT_DIR=$(dirname "$GRADLEW")
-          echo "Project folder: $PROJECT_DIR"
-          mkdir -p "$PROJECT_DIR"
-          echo "sdk.dir=$ANDROID_SDK_ROOT" > "$PROJECT_DIR/local.properties"
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > Jarvis/local.properties
 
       - name: Download voice models
         script: |
-          GRADLEW=$(find . -name gradlew -type f | head -n 1)
-          PROJECT_DIR=$(dirname "$GRADLEW")
-          ASSETS="$PROJECT_DIR/app/src/main/assets"
+          ASSETS="Jarvis/app/src/main/assets"
           mkdir -p "$ASSETS"
 
           get_model() {
             MODEL="$1"
             LANG="$2"
-
             if curl -fL --retry 3 -o model.zip \
               "https://alphacephei.com/vosk/models/$MODEL.zip"; then
               unzip -q model.zip
               mv "$MODEL" "$ASSETS/model-$LANG"
               echo "veonai-$LANG-$(date +%s)" > "$ASSETS/model-$LANG/uuid"
             else
-              echo "WARNING: $LANG model download failed"
+              echo "ERROR: Model download failed: $LANG"
+              exit 1
             fi
             rm -f model.zip
           }
@@ -50,13 +41,12 @@ workflows:
           get_model vosk-model-small-hi-0.22 hi
           get_model vosk-model-small-gu-0.42 gu
 
-      - name: Build APK
+      - name: Install Gradle 8.7 and build APK
         script: |
-          GRADLEW=$(find . -name gradlew -type f | head -n 1)
-          PROJECT_DIR=$(dirname "$GRADLEW")
-          cd "$PROJECT_DIR"
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          curl -fL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o gradle.zip
+          unzip -q gradle.zip -d "$HOME"
+          "$HOME/gradle-8.7/bin/gradle" \
+            -p Jarvis assembleDebug --no-daemon
 
     artifacts:
-      - "**/app/build/outputs/apk/debug/*.apk"
+      - Jarvis/app/build/outputs/apk/debug/*.apk
