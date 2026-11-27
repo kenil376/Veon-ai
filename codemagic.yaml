@@ -1,3 +1,4 @@
+
 workflows:
   veon-android:
     name: Veon AI APK Build
@@ -9,27 +10,38 @@ workflows:
         script: |
           unzip -q Jarvis.zip -d .
           echo "Project extracted"
+          find . -name gradlew -type f
 
       - name: Setup Android SDK
         script: |
-          echo "sdk.dir=$ANDROID_SDK_ROOT" > Jarvis/local.properties
+          GRADLEW=$(find . -name gradlew -type f | head -n 1)
+          if [ -z "$GRADLEW" ]; then
+            echo "ERROR: Android Gradle project not found"
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          echo "Project folder: $PROJECT_DIR"
+          mkdir -p "$PROJECT_DIR"
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > "$PROJECT_DIR/local.properties"
 
       - name: Download voice models
         script: |
-          cd Jarvis
-          ASSETS=app/src/main/assets
+          GRADLEW=$(find . -name gradlew -type f | head -n 1)
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          ASSETS="$PROJECT_DIR/app/src/main/assets"
           mkdir -p "$ASSETS"
 
           get_model() {
             MODEL="$1"
             LANG="$2"
-            if curl -fL --retry 3 \
-              -o model.zip \
+
+            if curl -fL --retry 3 -o model.zip \
               "https://alphacephei.com/vosk/models/$MODEL.zip"; then
               unzip -q model.zip
               mv "$MODEL" "$ASSETS/model-$LANG"
+              echo "veonai-$LANG-$(date +%s)" > "$ASSETS/model-$LANG/uuid"
             else
-              echo "Model download failed: $LANG"
+              echo "WARNING: $LANG model download failed"
             fi
             rm -f model.zip
           }
@@ -40,9 +52,11 @@ workflows:
 
       - name: Build APK
         script: |
-          cd Jarvis
+          GRADLEW=$(find . -name gradlew -type f | head -n 1)
+          PROJECT_DIR=$(dirname "$GRADLEW")
+          cd "$PROJECT_DIR"
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
     artifacts:
-      - Jarvis/app/build/outputs/apk/debug/*.apk
+      - "**/app/build/outputs/apk/debug/*.apk"
